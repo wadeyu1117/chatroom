@@ -15,8 +15,10 @@ import queue
 import secrets
 import threading
 import time
-from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
+from typing import Any, Callable, Dict, List, Optional
+from urllib.error import URLError
+from urllib.parse import parse_qs, quote, urlparse
+from urllib.request import urlopen
 import uuid
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -28,6 +30,7 @@ SESSION_COOKIE = "chat_sid"
 SESSION_TTL_SEC = 86400 * 7
 MAX_LOGIN_FAILS = 5
 LOCKOUT_SEC = 60
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 
 
 def hash_password(password: str, salt_hex: Optional[str] = None) -> Dict[str, str]:
@@ -37,8 +40,46 @@ def hash_password(password: str, salt_hex: Optional[str] = None) -> Dict[str, st
 
 
 def verify_password(password: str, stored: Dict[str, str]) -> bool:
+    if "salt" not in stored or "hash" not in stored:
+        return False
     check = hash_password(password, stored["salt"])
     return hmac.compare_digest(check["hash"], stored["hash"])
+
+
+def verify_google_id_token(id_token: str, expected_client_id: str) -> Optional[Dict[str, str]]:
+    """Verify a Google Identity Services ID token via Google's tokeninfo endpoint."""
+    if not id_token or not expected_client_id:
+        return None
+    url = f"https://oauth2.googleapis.com/tokeninfo?id_token={quote(id_token, safe='')}"
+    try:
+        with urlopen(url, timeout=6) as resp:
+            if resp.status != 200:
+                return None
+            info = json.loads(resp.read().decode("utf-8"))
+    except (URLError, TimeoutError, ValueError, OSError):
+        return None
+
+    if info.get("aud") != expected_client_id:
+        return None
+    if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        return None
+    if str(info.get("email_verified", "")).lower() != "true":
+        return None
+    try:
+        if int(info.get("exp", 0)) <= int(time.time()):
+            return None
+    except (TypeError, ValueError):
+        return None
+
+    sub = str(info.get("sub", "")).strip()
+    email = str(info.get("email", "")).strip()
+    if not sub or not email:
+        return None
+    return {
+        "sub": sub,
+        "email": email,
+        "name": str(info.get("name", "")).strip(),
+    }
 
 
 class ChatHub:
@@ -48,6 +89,7 @@ class ChatHub:
         self._lock = threading.Lock()
         self._store_path = store_path
         self._users: Dict[str, Dict[str, str]] = {}
+        self._google_users: Dict[str, Dict[str, str]] = {}
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._login_failures: Dict[str, List[float]] = {}
         self._rooms: Dict[str, Dict[str, Any]] = {}
@@ -83,6 +125,7 @@ class ChatHub:
         try:
             data = json.loads(self._store_path.read_text(encoding="utf-8"))
             self._users = data.get("users", {})
+            self._google_users = data.get("google_users", {})
             self._rooms = data.get("rooms", {})
             self._messages = data.get("messages", {})
             self._pending_invites = data.get("pending_invites", {})
@@ -95,6 +138,7 @@ class ChatHub:
         self._store_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "users": self._users,
+            "google_users": self._google_users,
             "rooms": self._rooms,
             "messages": {k: v[-200:] for k, v in self._messages.items()},
             "pending_invites": self._pending_invites,
@@ -187,6 +231,63 @@ class ChatHub:
             self._login_failures.pop(rl_key, None)
             token = self._issue_session(clean)
             return {"ok": True, "name": clean, "token": token}
+
+    def login_with_google(
+        self,
+        id_token: str,
+        preferred_name: str = "",
+        client_id: Optional[str] = None,
+        verifier: Optional[Callable[[str, str], Optional[Dict[str, str]]]] = None,
+    ) -> Dict[str, Any]:
+        cid = GOOGLE_CLIENT_ID if client_id is None else client_id
+        if not cid:
+            return {
+                "ok": False,
+                "status": HTTPStatus.SERVICE_UNAVAILABLE,
+                "error": "尚未設定 GOOGLE_CLIENT_ID，請先於伺服器環境變數設定 Google OAuth Client ID",
+            }
+        if not id_token:
+            return {"ok": False, "status": HTTPStatus.BAD_REQUEST, "error": "缺少 Google 登入憑證"}
+        verify_fn = verifier or verify_google_id_token
+        info = verify_fn(id_token, cid)
+        if not info:
+            return {
+                "ok": False,
+                "status": HTTPStatus.UNAUTHORIZED,
+                "error": "Google 登入驗證失敗或憑證已過期，請重新登入",
+            }
+
+        sub = info["sub"]
+        email = info["email"]
+        with self._lock:
+            existing = self._google_users.get(sub)
+            if existing:
+                name = existing["name"]
+                token = self._issue_session(name)
+                return {"ok": True, "name": name, "email": email, "token": token}
+
+            clean = preferred_name.strip()[:24]
+            if not clean:
+                suggested = (info.get("name") or email.split("@")[0]).strip()[:24]
+                return {
+                    "ok": False,
+                    "status": HTTPStatus.OK,
+                    "needs_name": True,
+                    "suggested_name": suggested,
+                    "email": email,
+                }
+            if clean in self._users:
+                return {
+                    "ok": False,
+                    "status": HTTPStatus.CONFLICT,
+                    "needs_name": True,
+                    "error": f"「{clean}」已經有人使用了，請換一個其他名稱",
+                }
+            self._users[clean] = {"auth_type": "google", "google_sub": sub, "email": email}
+            self._google_users[sub] = {"name": clean, "email": email}
+            token = self._issue_session(clean)
+            self._save_store()
+            return {"ok": True, "name": clean, "email": email, "token": token}
 
     def can_access_room(self, room_id: str, user: str) -> bool:
         with self._lock:
@@ -540,10 +641,16 @@ class ChatHandler(SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'",
+            "default-src 'self'; "
+            "script-src 'self' https://accounts.google.com; "
+            "style-src 'self' 'unsafe-inline' https://accounts.google.com; "
+            "connect-src 'self' https://accounts.google.com; "
+            "frame-src 'self' https://accounts.google.com; "
+            "img-src 'self' data: https://*.googleusercontent.com https://accounts.google.com",
         )
         super().end_headers()
 
@@ -597,7 +704,15 @@ class ChatHandler(SimpleHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         if parsed.path == "/api/auth/me":
             user = self._current_user()
-            self._send_json(HTTPStatus.OK, {"authenticated": bool(user), "name": user})
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "authenticated": bool(user),
+                    "name": user,
+                    "google_enabled": bool(GOOGLE_CLIENT_ID),
+                    "google_client_id": GOOGLE_CLIENT_ID,
+                },
+            )
             return
 
         if parsed.path == "/api/rooms":
@@ -667,6 +782,7 @@ class ChatHandler(SimpleHTTPRequestHandler):
         if parsed.path not in (
             "/api/auth/register",
             "/api/auth/login",
+            "/api/auth/google",
             "/api/auth/logout",
             "/api/messages",
             "/api/rooms",
@@ -713,6 +829,17 @@ class ChatHandler(SimpleHTTPRequestHandler):
             client_ip = self.client_address[0] if self.client_address else ""
             res = self.hub.login_account(
                 str(body.get("name", "")), str(body.get("password", "")), client_ip=client_ip
+            )
+            if res["ok"]:
+                cookie = f"{SESSION_COOKIE}={res.pop('token')}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SEC}"
+                self._send_json(HTTPStatus.OK, res, set_cookie=cookie)
+            else:
+                self._send_json(res["status"], res)
+            return
+
+        if parsed.path == "/api/auth/google":
+            res = self.hub.login_with_google(
+                str(body.get("credential", "")), str(body.get("name", ""))
             )
             if res["ok"]:
                 cookie = f"{SESSION_COOKIE}={res.pop('token')}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SEC}"

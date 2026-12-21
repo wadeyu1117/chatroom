@@ -5,10 +5,12 @@ from http.server import ThreadingHTTPServer
 import json
 import threading
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import server
 from server import ChatHandler, ChatHub
 
 
@@ -79,6 +81,48 @@ class ChatroomSecurityTests(unittest.TestCase):
 
         # Alice can delete her own message
         self.assertTrue(alice("DELETE", f"/api/messages?room_id=lobby&id={msg['id']}")["deleted"])
+
+    def test_google_login_flow(self) -> None:
+        g_client = make_client(self.port)
+
+        # 1. Without GOOGLE_CLIENT_ID configured, /api/auth/google returns 503
+        with patch.object(server, "GOOGLE_CLIENT_ID", ""):
+            me = g_client("GET", "/api/auth/me")
+            self.assertFalse(me["google_enabled"])
+            with self.assertRaises(urllib.error.HTTPError) as unavail:
+                g_client("POST", "/api/auth/google", {"credential": "tok"})
+            self.assertEqual(unavail.exception.code, 503)
+
+        # 2. With GOOGLE_CLIENT_ID and verified token
+        fake_info = {"sub": "sub-12345", "email": "wade@gmail.com", "name": "Wade"}
+        with patch.object(server, "GOOGLE_CLIENT_ID", "test-client-id"), patch.object(
+            server, "verify_google_id_token", return_value=fake_info
+        ):
+            me = g_client("GET", "/api/auth/me")
+            self.assertTrue(me["google_enabled"])
+            self.assertEqual(me["google_client_id"], "test-client-id")
+
+            # First login asks for unique display name
+            step1 = g_client("POST", "/api/auth/google", {"credential": "tok"})
+            self.assertFalse(step1["ok"])
+            self.assertTrue(step1["needs_name"])
+            self.assertEqual(step1["suggested_name"], "Wade")
+
+            # Duplicate name ("Alice" already exists) rejected with 409
+            with self.assertRaises(urllib.error.HTTPError) as dup:
+                g_client("POST", "/api/auth/google", {"credential": "tok", "name": "Alice"})
+            self.assertEqual(dup.exception.code, 409)
+
+            # Unique name succeeds and sets session cookie
+            step2 = g_client("POST", "/api/auth/google", {"credential": "tok", "name": "WadeGmail"})
+            self.assertTrue(step2["ok"])
+            self.assertEqual(step2["name"], "WadeGmail")
+            self.assertEqual(g_client("GET", "/api/auth/me")["name"], "WadeGmail")
+
+            # Password login on Google-linked account must be rejected (401)
+            with self.assertRaises(urllib.error.HTTPError) as bad_pw:
+                g_client("POST", "/api/auth/login", {"name": "WadeGmail", "password": "password123"})
+            self.assertEqual(bad_pw.exception.code, 401)
 
 
 if __name__ == "__main__":

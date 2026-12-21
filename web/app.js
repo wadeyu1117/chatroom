@@ -9,6 +9,13 @@ const authHintEl = document.getElementById("authHint");
 const authSubmitBtnEl = document.getElementById("authSubmitBtn");
 const tabRegisterEl = document.getElementById("tabRegister");
 const tabLoginEl = document.getElementById("tabLogin");
+const googleSignInWrapEl = document.getElementById("googleSignInWrap");
+const googleFallbackBtnEl = document.getElementById("googleFallbackBtn");
+const googleNoteEl = document.getElementById("googleNote");
+const googleNameFormEl = document.getElementById("googleNameForm");
+const googleNameHintEl = document.getElementById("googleNameHint");
+const googleNameInputEl = document.getElementById("googleNameInput");
+const googleNameCancelBtnEl = document.getElementById("googleNameCancelBtn");
 const roomListEl = document.getElementById("roomList");
 const invitesBoxEl = document.getElementById("invitesBox");
 const invitesListEl = document.getElementById("invitesList");
@@ -61,6 +68,25 @@ togglePassBtnEl.addEventListener("click", () => {
   togglePassBtnEl.textContent = show ? "🙈" : "👁";
 });
 
+function loadGoogleGsiScript() {
+  if (window.google?.accounts?.id) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", reject, { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
 async function ensureAuthenticated() {
   const me = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({ authenticated: false }));
   if (me.authenticated && me.name) {
@@ -72,9 +98,109 @@ async function ensureAuthenticated() {
   }
 
   setAuthMode("register");
+  authFormEl.hidden = false;
+  googleNameFormEl.hidden = true;
   authModalEl.hidden = false;
   authNameInputEl.focus();
+
   return new Promise((resolve) => {
+    let pendingGoogleCredential = "";
+
+    const finishAuth = (name) => {
+      myNick = name;
+      nickDisplayEl.textContent = myNick;
+      logoutBtnEl.hidden = false;
+      authModalEl.hidden = true;
+      authFormEl.removeEventListener("submit", onSubmit);
+      googleNameFormEl.removeEventListener("submit", onGoogleNameSubmit);
+      resolve(myNick);
+    };
+
+    const submitGoogleAuth = async (credential, preferredName = "") => {
+      const res = await fetch("/api/auth/google", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential, name: preferredName }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        finishAuth(data.name);
+        return;
+      }
+      if (data.needs_name) {
+        pendingGoogleCredential = credential;
+        authFormEl.hidden = true;
+        googleNameFormEl.hidden = false;
+        if (data.suggested_name && !googleNameInputEl.value) {
+          googleNameInputEl.value = data.suggested_name;
+        }
+        googleNameHintEl.style.color = data.error ? "#fca5a5" : "";
+        googleNameHintEl.textContent =
+          data.error ||
+          `已驗證 Gmail（${data.email || ""}），請確認或修改你在聊天室中顯示的名稱：`;
+        googleNameInputEl.focus();
+        return;
+      }
+      googleNoteEl.hidden = false;
+      googleNoteEl.style.color = "#fca5a5";
+      googleNoteEl.textContent = data.error || "Gmail 登入失敗，請再試一次";
+    };
+
+    const onGoogleNameSubmit = async (e) => {
+      e.preventDefault();
+      const name = googleNameInputEl.value.trim();
+      if (!name || !pendingGoogleCredential) return;
+      await submitGoogleAuth(pendingGoogleCredential, name);
+    };
+    googleNameFormEl.addEventListener("submit", onGoogleNameSubmit);
+    googleNameCancelBtnEl.onclick = () => {
+      pendingGoogleCredential = "";
+      googleNameInputEl.value = "";
+      googleNameFormEl.hidden = true;
+      authFormEl.hidden = false;
+    };
+
+    if (me.google_enabled && me.google_client_id) {
+      googleFallbackBtnEl.hidden = true;
+      googleNoteEl.hidden = true;
+      loadGoogleGsiScript()
+        .then(() => {
+          window.google.accounts.id.initialize({
+            client_id: me.google_client_id,
+            callback: (resp) => {
+              if (resp?.credential) {
+                submitGoogleAuth(resp.credential);
+              }
+            },
+          });
+          googleSignInWrapEl.innerHTML = "";
+          window.google.accounts.id.renderButton(googleSignInWrapEl, {
+            theme: "outline",
+            size: "large",
+            text: "signin_with",
+            shape: "pill",
+            width: 300,
+          });
+        })
+        .catch(() => {
+          googleFallbackBtnEl.hidden = false;
+          googleFallbackBtnEl.onclick = () => {
+            googleNoteEl.hidden = false;
+            googleNoteEl.style.color = "#fca5a5";
+            googleNoteEl.textContent = "無法載入 Google 登入元件，請檢查網路連線或瀏覽器廣告攔截設定。";
+          };
+        });
+    } else {
+      googleSignInWrapEl.innerHTML = "";
+      googleFallbackBtnEl.hidden = false;
+      googleFallbackBtnEl.onclick = () => {
+        googleNoteEl.hidden = false;
+        googleNoteEl.style.color = "#fca5a5";
+        googleNoteEl.textContent =
+          "尚未設定 Google OAuth Client ID（GOOGLE_CLIENT_ID），請先於伺服器環境變數設定後即可使用 Gmail 登入。";
+      };
+    }
+
     const onSubmit = async (e) => {
       e.preventDefault();
       const name = authNameInputEl.value.trim();
@@ -100,12 +226,7 @@ async function ensureAuthenticated() {
         return;
       }
 
-      myNick = data.name;
-      nickDisplayEl.textContent = myNick;
-      logoutBtnEl.hidden = false;
-      authModalEl.hidden = true;
-      authFormEl.removeEventListener("submit", onSubmit);
-      resolve(myNick);
+      finishAuth(data.name);
     };
     authFormEl.addEventListener("submit", onSubmit);
   });

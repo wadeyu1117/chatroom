@@ -100,6 +100,19 @@
         <button type="button" class="toggle-pass-btn" id="togglePassBtn" title="顯示/隱藏密碼">👁</button>
       </div>
       <button type="submit" class="send-btn" id="authSubmitBtn">建立並進入聊天室</button>
+      <div class="divider">或使用 Gmail 帳號</div>
+      <div id="googleSignInWrap" class="google-wrap"></div>
+      <button type="button" class="google-fallback-btn" id="googleFallbackBtn" hidden>
+        <span class="google-g">G</span> 使用 Gmail 帳號登入
+      </button>
+      <p class="google-note" id="googleNote" hidden></p>
+    </form>
+    <form class="modal" id="googleNameForm" hidden>
+      <h2>設定聊天室名稱</h2>
+      <p id="googleNameHint">已驗證你的 Gmail 帳號，請確認或修改你在聊天室中顯示的名稱（不可與他人重複）。</p>
+      <input type="text" id="googleNameInput" maxlength="24" placeholder="輸入你的聊天室名稱..." required />
+      <button type="submit" class="send-btn">確認名稱並進入聊天室</button>
+      <button type="button" class="secondary-btn" id="googleNameCancelBtn">返回</button>
     </form>
   </div>
 
