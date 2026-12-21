@@ -36,6 +36,66 @@ const newRoomInputEl = document.getElementById("newRoomInput");
 const replyPreviewEl = document.getElementById("replyPreview");
 const replyPreviewTextEl = document.getElementById("replyPreviewText");
 const cancelReplyBtnEl = document.getElementById("cancelReplyBtn");
+const bgThemeSelectEl = document.getElementById("bgThemeSelect");
+const themeSwatchesEl = document.getElementById("themeSwatches");
+const onlineCountEl = document.getElementById("onlineCount");
+const onlineListEl = document.getElementById("onlineList");
+
+const BG_THEMES = [
+  { id: "midnight", name: "1. 深夜極光（預設）", preview: "#0f172a" },
+  { id: "ocean", name: "2. 深海蔚藍", preview: "#0c4a6e" },
+  { id: "forest", name: "3. 抹茶森林", preview: "#064e3b" },
+  { id: "sakura", name: "4. 櫻花夜幕", preview: "#500724" },
+  { id: "sunset", name: "5. 日落餘暉", preview: "#7c2d12" },
+  { id: "lavender", name: "6. 星空紫霧", preview: "#312e81" },
+  { id: "cyber", name: "7. 賽博霓虹", preview: "#0ea5e9" },
+  { id: "coffee", name: "8. 焦糖咖啡", preview: "#3c2a21" },
+  { id: "cloud", name: "9. 極簡雲白（淺色）", preview: "#e2e8f0" },
+  { id: "mint", name: "10. 晨曦薄荷（淺色）", preview: "#a7f3d0" },
+];
+
+function applyTheme(themeId) {
+  const valid = BG_THEMES.some((t) => t.id === themeId) ? themeId : "midnight";
+  if (valid === "midnight") {
+    document.documentElement.removeAttribute("data-theme");
+  } else {
+    document.documentElement.setAttribute("data-theme", valid);
+  }
+  localStorage.setItem("chatroom_bg_theme", valid);
+  if (bgThemeSelectEl) bgThemeSelectEl.value = valid;
+  if (themeSwatchesEl) {
+    themeSwatchesEl.querySelectorAll(".theme-swatch").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.themeId === valid);
+    });
+  }
+}
+
+function initThemeSelector() {
+  if (!bgThemeSelectEl || !themeSwatchesEl) return;
+  bgThemeSelectEl.innerHTML = "";
+  themeSwatchesEl.innerHTML = "";
+  BG_THEMES.forEach((t) => {
+    const opt = document.createElement("option");
+    opt.value = t.id;
+    opt.textContent = t.name;
+    bgThemeSelectEl.appendChild(opt);
+
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = "theme-swatch";
+    swatch.dataset.themeId = t.id;
+    swatch.title = t.name;
+    swatch.setAttribute("aria-label", t.name);
+    swatch.style.background = t.preview;
+    swatch.addEventListener("click", () => applyTheme(t.id));
+    themeSwatchesEl.appendChild(swatch);
+  });
+  bgThemeSelectEl.addEventListener("change", () => applyTheme(bgThemeSelectEl.value));
+  const saved = localStorage.getItem("chatroom_bg_theme") || "midnight";
+  applyTheme(saved);
+}
+
+initThemeSelector();
 
 let currentRoomId = "lobby";
 let eventSource = null;
@@ -243,7 +303,7 @@ async function refreshRooms() {
     window.location.reload();
     return;
   }
-  const { rooms, invites = [] } = await res.json();
+  const { rooms, invites = [], online_users = [] } = await res.json();
   roomsCache = rooms;
   if (!roomsCache.some((r) => r.id === currentRoomId)) {
     await switchRoom("lobby");
@@ -251,7 +311,26 @@ async function refreshRooms() {
   }
   renderRooms(rooms);
   renderInvites(invites);
+  renderOnlineUsers(online_users);
   updateRoomHeader();
+}
+
+function renderOnlineUsers(users) {
+  if (!onlineListEl || !onlineCountEl) return;
+  const list = Array.isArray(users) ? users : [];
+  onlineCountEl.textContent = String(list.length);
+  onlineListEl.innerHTML = "";
+  list.forEach((name) => {
+    const li = document.createElement("li");
+    li.className = "online-item";
+    const dot = document.createElement("span");
+    dot.className = "online-dot";
+    const label = document.createElement("span");
+    label.textContent = name === myNick ? `${name}（我）` : name;
+    li.appendChild(dot);
+    li.appendChild(label);
+    onlineListEl.appendChild(li);
+  });
 }
 
 function renderInvites(invites) {
@@ -477,6 +556,8 @@ async function switchRoom(roomId) {
         removeMessageNode(evt.id);
       } else if (evt.type === "read_receipt" && Array.isArray(evt.ids)) {
         updateReadReceipts(evt.ids, evt.reader);
+      } else if (evt.type === "presence" && Array.isArray(evt.online_users)) {
+        renderOnlineUsers(evt.online_users);
       } else if (evt.type === "members_updated") {
         if (evt.kicked === myNick) {
           switchRoom("lobby");

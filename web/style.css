@@ -1,5 +1,6 @@
 :root {
   --bg: #0f172a;
+  --chat-bg: linear-gradient(145deg, #0f172a 0%, #1e293b 100%);
   --sidebar: #1e293b;
   --surface: #111827;
   --bubble-other: #1e293b;
@@ -7,6 +8,85 @@
   --border: rgb(255 255 255 / 0.1);
   --text: #f8fafc;
   --text-2: #94a3b8;
+}
+
+[data-theme="ocean"] {
+  --bg: #082f49;
+  --chat-bg: linear-gradient(145deg, #082f49 0%, #0c4a6e 55%, #164e63 100%);
+  --sidebar: #0c4a6e;
+  --surface: #07263b;
+  --bubble-other: #0e3a57;
+  --bubble-self: #0284c7;
+}
+[data-theme="forest"] {
+  --bg: #06281e;
+  --chat-bg: linear-gradient(145deg, #052e16 0%, #064e3b 60%, #115e59 100%);
+  --sidebar: #064e3b;
+  --surface: #042f24;
+  --bubble-other: #0b3b2e;
+  --bubble-self: #059669;
+}
+[data-theme="sakura"] {
+  --bg: #2e1026;
+  --chat-bg: linear-gradient(145deg, #3b0724 0%, #500724 55%, #4a154b 100%);
+  --sidebar: #431032;
+  --surface: #27091e;
+  --bubble-other: #52143d;
+  --bubble-self: #db2777;
+}
+[data-theme="sunset"] {
+  --bg: #2b120a;
+  --chat-bg: linear-gradient(145deg, #431407 0%, #7c2d12 55%, #581c87 100%);
+  --sidebar: #3b170e;
+  --surface: #260f08;
+  --bubble-other: #4c1d10;
+  --bubble-self: #ea580c;
+}
+[data-theme="lavender"] {
+  --bg: #1e1b4b;
+  --chat-bg: linear-gradient(145deg, #1e1b4b 0%, #312e81 55%, #4c1d95 100%);
+  --sidebar: #26225c;
+  --surface: #17143b;
+  --bubble-other: #312b70;
+  --bubble-self: #7c3aed;
+}
+[data-theme="cyber"] {
+  --bg: #050816;
+  --chat-bg: radial-gradient(circle at top right, #0ea5e9 0%, transparent 40%), linear-gradient(145deg, #050816 0%, #0f172a 60%, #1e1b4b 100%);
+  --sidebar: #090d20;
+  --surface: #070a17;
+  --bubble-other: #111833;
+  --bubble-self: #0891b2;
+}
+[data-theme="coffee"] {
+  --bg: #1f1612;
+  --chat-bg: linear-gradient(145deg, #1f1612 0%, #3c2a21 60%, #5c4033 100%);
+  --sidebar: #2c1e18;
+  --surface: #17100d;
+  --bubble-other: #3a2820;
+  --bubble-self: #b45309;
+}
+[data-theme="cloud"] {
+  --bg: #f1f5f9;
+  --chat-bg: linear-gradient(145deg, #f8fafc 0%, #e2e8f0 100%);
+  --sidebar: #ffffff;
+  --surface: #e2e8f0;
+  --bubble-other: #ffffff;
+  --bubble-self: #2563eb;
+  --border: rgb(15 23 42 / 0.12);
+  --text: #0f172a;
+  --text-2: #475569;
+}
+[data-theme="mint"] {
+  --bg: #ecfdf5;
+  --chat-bg: linear-gradient(145deg, #ecfdf5 0%, #d1fae5 60%, #e0f2fe 100%);
+  --sidebar: #f0fdf4;
+  --surface: #dcfce7;
+  --bubble-other: #ffffff;
+  --bubble-self: #059669;
+  --border: rgb(6 78 59 / 0.14);
+  --text: #064e3b;
+  --text-2: #047857;
 }
 
 * { box-sizing: border-box; }
@@ -22,6 +102,7 @@ html, body {
   display: flex;
   height: 100dvh;
   width: 100%;
+  background: var(--chat-bg);
 }
 
 .sidebar {
@@ -31,8 +112,9 @@ html, body {
   padding: 18px 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   flex-shrink: 0;
+  overflow-y: auto;
 }
 .brand {
   display: flex;
@@ -537,6 +619,79 @@ html, body {
   flex: 1;
   height: 1px;
   background: var(--border);
+}
+
+.theme-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.theme-box label { font-size: 12px; color: var(--text-2); }
+.theme-select {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.theme-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.theme-swatch {
+  height: 22px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.theme-swatch:hover { transform: scale(1.08); }
+.theme-swatch.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px rgb(37 99 235 / 0.5);
+}
+
+.online-box {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.online-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.online-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.04);
+}
+.online-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+  flex-shrink: 0;
 }
 
 @media (max-width: 680px) {

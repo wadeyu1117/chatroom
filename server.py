@@ -96,6 +96,8 @@ class ChatHub:
         self._messages: Dict[str, List[Dict[str, Any]]] = {}
         self._pending_invites: Dict[str, Dict[str, str]] = {}
         self._subscribers: Dict[str, List[queue.Queue]] = {}
+        self._online_counts: Dict[str, int] = {}
+        self._last_seen: Dict[str, float] = {}
         self._load_store()
         if LOBBY_ID not in self._rooms:
             self._rooms[LOBBY_ID] = {
@@ -179,7 +181,13 @@ class ChatHub:
         if not token:
             return
         with self._lock:
-            self._sessions.pop(token, None)
+            sess = self._sessions.pop(token, None)
+            if sess:
+                user = sess.get("user")
+                if user and not any(s.get("user") == user for s in self._sessions.values()):
+                    self._online_counts.pop(user, None)
+                    self._last_seen.pop(user, None)
+                    self._broadcast_presence_locked()
 
     def register_account(self, name: str, password: str) -> Dict[str, Any]:
         clean = name.strip()[:24]
@@ -543,17 +551,59 @@ class ChatHub:
                 for m in self._messages.get(room_id, [])[-100:]
             ]
 
-    def subscribe(self, room_id: str) -> queue.Queue:
+    def touch_online(self, user: str) -> None:
+        if not user:
+            return
+        with self._lock:
+            self._last_seen[user] = time.time()
+
+    def get_online_users(self) -> List[str]:
+        now = time.time()
+        with self._lock:
+            stale = [u for u, ts in self._last_seen.items() if now - ts > 10]
+            for u in stale:
+                self._last_seen.pop(u, None)
+            return sorted(set(self._online_counts.keys()) | set(self._last_seen.keys()))
+
+    def _broadcast_presence_locked(self) -> None:
+        now = time.time()
+        stale = [u for u, ts in self._last_seen.items() if now - ts > 10]
+        for u in stale:
+            self._last_seen.pop(u, None)
+        online = sorted(set(self._online_counts.keys()) | set(self._last_seen.keys()))
+        evt = {"type": "presence", "online_users": online}
+        for subs in self._subscribers.values():
+            for q in list(subs):
+                try:
+                    q.put_nowait(evt)
+                except queue.Full:
+                    pass
+
+    def subscribe(self, room_id: str, user: Optional[str] = None) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=100)
         with self._lock:
             self._subscribers.setdefault(room_id, []).append(q)
+            if user:
+                prev = self._online_counts.get(user, 0)
+                self._online_counts[user] = prev + 1
+                self._last_seen[user] = time.time()
+                if prev == 0:
+                    self._broadcast_presence_locked()
         return q
 
-    def unsubscribe(self, room_id: str, q: queue.Queue) -> None:
+    def unsubscribe(self, room_id: str, q: queue.Queue, user: Optional[str] = None) -> None:
         with self._lock:
             subs = self._subscribers.get(room_id, [])
             if q in subs:
                 subs.remove(q)
+            if user and user in self._online_counts:
+                nxt = self._online_counts[user] - 1
+                if nxt <= 0:
+                    self._online_counts.pop(user, None)
+                    self._last_seen.pop(user, None)
+                    self._broadcast_presence_locked()
+                else:
+                    self._online_counts[user] = nxt
 
     def publish(
         self,
@@ -719,11 +769,13 @@ class ChatHandler(SimpleHTTPRequestHandler):
             user = self._require_auth()
             if not user:
                 return
+            self.hub.touch_online(user)
             self._send_json(
                 HTTPStatus.OK,
                 {
                     "rooms": self.hub.get_rooms_for_user(user),
                     "invites": self.hub.get_invites_for_user(user),
+                    "online_users": self.hub.get_online_users(),
                 },
             )
             return
@@ -747,19 +799,19 @@ class ChatHandler(SimpleHTTPRequestHandler):
             if not self.hub.can_access_room(room_id, user):
                 self._send_json(HTTPStatus.FORBIDDEN, {"error": "無權存取此群組"})
                 return
-            self._handle_sse(room_id)
+            self._handle_sse(room_id, user=user)
             return
 
         super().do_GET()
 
-    def _handle_sse(self, room_id: str) -> None:
+    def _handle_sse(self, room_id: str, user: Optional[str] = None) -> None:
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "keep-alive")
         self.end_headers()
 
-        q = self.hub.subscribe(room_id)
+        q = self.hub.subscribe(room_id, user=user)
         try:
             self.wfile.write(b": connected\n\n")
             self.wfile.flush()
@@ -775,7 +827,7 @@ class ChatHandler(SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
-            self.hub.unsubscribe(room_id, q)
+            self.hub.unsubscribe(room_id, q, user=user)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)

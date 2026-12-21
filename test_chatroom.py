@@ -82,6 +82,17 @@ class ChatroomSecurityTests(unittest.TestCase):
         # Alice can delete her own message
         self.assertTrue(alice("DELETE", f"/api/messages?room_id=lobby&id={msg['id']}")["deleted"])
 
+        # 6. Online users list includes active users and removes logged-out users
+        rooms_data = alice("GET", "/api/rooms")
+        self.assertIn("online_users", rooms_data)
+        self.assertIn("Alice", rooms_data["online_users"])
+        bob("GET", "/api/rooms")
+        rooms_data2 = alice("GET", "/api/rooms")
+        self.assertIn("Bob", rooms_data2["online_users"])
+        bob("POST", "/api/auth/logout", {})
+        rooms_data3 = alice("GET", "/api/rooms")
+        self.assertNotIn("Bob", rooms_data3["online_users"])
+
     def test_google_login_flow(self) -> None:
         g_client = make_client(self.port)
 

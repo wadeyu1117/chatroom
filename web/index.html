@@ -26,6 +26,12 @@
         <div class="nick-value" id="nickDisplay">-</div>
       </div>
 
+      <div class="theme-box">
+        <label for="bgThemeSelect">背景主題</label>
+        <select id="bgThemeSelect" class="theme-select" aria-label="選擇背景主題"></select>
+        <div class="theme-swatches" id="themeSwatches"></div>
+      </div>
+
       <div class="rooms-head">
         <span class="rooms-title">聊天群組</span>
         <button type="button" class="create-room-btn" id="createRoomBtn">+ 建立群組</button>
@@ -38,6 +44,10 @@
       <div class="invites-box" id="invitesBox" hidden>
         <div class="rooms-title">群組邀請</div>
         <div id="invitesList"></div>
+      </div>
+      <div class="online-box">
+        <div class="rooms-title">線上玩家 (<span id="onlineCount">0</span>)</div>
+        <ul class="online-list" id="onlineList"></ul>
       </div>
     </aside>
 
