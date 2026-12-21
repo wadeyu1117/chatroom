@@ -831,8 +831,11 @@ class ChatHandler(SimpleHTTPRequestHandler):
 
 def run_server(port: int = 8091) -> None:
     listen_port = int(os.environ.get("PORT", str(port)))
-    server = ThreadingHTTPServer(("127.0.0.1", listen_port), ChatHandler)
-    print(f"Chatroom running at http://127.0.0.1:{listen_port}/")
+    listen_host = os.environ.get(
+        "HOST", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
+    )
+    server = ThreadingHTTPServer((listen_host, listen_port), ChatHandler)
+    print(f"Chatroom running at http://{listen_host}:{listen_port}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
