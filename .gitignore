@@ -1,0 +1,10 @@
+# Local user data & secrets (never commit user password hashes or messages)
+data/
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+
+# OS
+.DS_Store

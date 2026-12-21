@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>即時聊天室</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="logo">💬</span>
+        <div>
+          <h1>即時聊天室</h1>
+          <span class="status" id="connStatus">連線中...</span>
+        </div>
+      </div>
+
+      <div class="nick-box">
+        <div class="nick-head">
+          <label>我的帳號</label>
+          <button type="button" class="logout-btn" id="logoutBtn" hidden>登出</button>
+        </div>
+        <div class="nick-value" id="nickDisplay">-</div>
+      </div>
+
+      <div class="rooms-head">
+        <span class="rooms-title">聊天群組</span>
+        <button type="button" class="create-room-btn" id="createRoomBtn">+ 建立群組</button>
+      </div>
+      <form class="create-room-form" id="createRoomForm" hidden>
+        <input type="text" id="newRoomInput" maxlength="20" placeholder="輸入群組名稱..." />
+        <button type="submit">建立</button>
+      </form>
+      <nav class="room-list" id="roomList"></nav>
+      <div class="invites-box" id="invitesBox" hidden>
+        <div class="rooms-title">群組邀請</div>
+        <div id="invitesList"></div>
+      </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <main class="chat-main">
+      <header class="chat-header">
+        <div>
+          <h2 id="roomTitle">大廳</h2>
+          <div class="members-bar" id="membersBar"></div>
+        </div>
+        <div class="header-actions">
+          <form class="invite-form" id="inviteForm" hidden>
+            <input type="text" id="inviteInput" maxlength="20" placeholder="輸入對方名稱邀請..." />
+            <button type="submit">+ 邀請成員</button>
+          </form>
+          <button type="button" class="leave-room-btn" id="leaveRoomBtn" hidden>退出群組</button>
+        </div>
+      </header>
+      <div class="invite-feedback" id="inviteFeedback" hidden></div>
+
+      <div class="messages" id="messages"></div>
+
+      <form class="composer" id="composerForm">
+        <div class="reply-preview" id="replyPreview" hidden>
+          <span id="replyPreviewText"></span>
+          <button type="button" id="cancelReplyBtn" aria-label="取消回覆">✕</button>
+        </div>
+        <div class="emoji-bar" id="emojiBar">
+          <button type="button" data-emoji="😀">😀</button>
+          <button type="button" data-emoji="🎉">🎉</button>
+          <button type="button" data-emoji="👍">👍</button>
+          <button type="button" data-emoji="❤️">❤️</button>
+          <button type="button" data-emoji="😂">😂</button>
+        </div>
+        <div class="input-row">
+          <input
+            type="text"
+            id="msgInput"
+            placeholder="輸入訊息，按 Enter 發送..."
+            autocomplete="off"
+            maxlength="1000"
+          />
+          <button type="submit" class="send-btn">發送</button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Register / Login Modal -->
+  <div class="modal-backdrop" id="authModal" hidden>
+    <form class="modal" id="authForm">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="tabRegister">建立帳號</button>
+        <button type="button" class="auth-tab" id="tabLogin">登入帳號</button>
+      </div>
+      <p id="authHint">請建立你的名稱與密碼（密碼至少 8 個字元），以後進入需使用此名稱與密碼登入。</p>
+      <input type="text" id="authNameInput" maxlength="20" placeholder="輸入你的名稱..." required />
+      <div class="pass-wrap">
+        <input type="password" id="authPassInput" minlength="8" placeholder="輸入密碼（至少 8 個字元）..." required />
+        <button type="button" class="toggle-pass-btn" id="togglePassBtn" title="顯示/隱藏密碼">👁</button>
+      </div>
+      <button type="submit" class="send-btn" id="authSubmitBtn">建立並進入聊天室</button>
+    </form>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
