@@ -9,9 +9,6 @@ const authHintEl = document.getElementById("authHint");
 const authSubmitBtnEl = document.getElementById("authSubmitBtn");
 const tabRegisterEl = document.getElementById("tabRegister");
 const tabLoginEl = document.getElementById("tabLogin");
-const googleSignInWrapEl = document.getElementById("googleSignInWrap");
-const googleFallbackBtnEl = document.getElementById("googleFallbackBtn");
-const googleNoteEl = document.getElementById("googleNote");
 const roomListEl = document.getElementById("roomList");
 const invitesBoxEl = document.getElementById("invitesBox");
 const invitesListEl = document.getElementById("invitesList");
@@ -124,25 +121,6 @@ togglePassBtnEl.addEventListener("click", () => {
   togglePassBtnEl.textContent = show ? "🙈" : "👁";
 });
 
-function loadGoogleGsiScript() {
-  if (window.google?.accounts?.id) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
-    if (existing) {
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", reject, { once: true });
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.onload = () => resolve();
-    script.onerror = reject;
-    document.head.appendChild(script);
-  });
-}
-
 async function ensureAuthenticated() {
   const me = await fetch("/api/auth/me").then((r) => r.json()).catch(() => ({ authenticated: false }));
   if (me.authenticated && me.name) {
@@ -167,63 +145,6 @@ async function ensureAuthenticated() {
       authFormEl.removeEventListener("submit", onSubmit);
       resolve(myNick);
     };
-
-    const submitGoogleAuth = async (credential) => {
-      const res = await fetch("/api/auth/google", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        finishAuth(data.name);
-        return;
-      }
-      googleNoteEl.hidden = false;
-      googleNoteEl.style.color = "#fca5a5";
-      googleNoteEl.textContent = data.error || "Gmail 登入失敗，請再試一次";
-    };
-
-    if (me.google_enabled && me.google_client_id) {
-      googleFallbackBtnEl.hidden = true;
-      googleNoteEl.hidden = true;
-      loadGoogleGsiScript()
-        .then(() => {
-          window.google.accounts.id.initialize({
-            client_id: me.google_client_id,
-            callback: (resp) => {
-              if (resp?.credential) {
-                submitGoogleAuth(resp.credential);
-              }
-            },
-          });
-          googleSignInWrapEl.innerHTML = "";
-          window.google.accounts.id.renderButton(googleSignInWrapEl, {
-            theme: "outline",
-            size: "large",
-            text: "signin_with",
-            shape: "pill",
-            width: 300,
-          });
-        })
-        .catch(() => {
-          googleFallbackBtnEl.hidden = false;
-          googleFallbackBtnEl.onclick = () => {
-            googleNoteEl.hidden = false;
-            googleNoteEl.style.color = "#fca5a5";
-            googleNoteEl.textContent = "無法載入 Google 登入元件，請檢查網路連線或瀏覽器廣告攔截設定。";
-          };
-        });
-    } else {
-      googleSignInWrapEl.innerHTML = "";
-      googleFallbackBtnEl.hidden = false;
-      googleFallbackBtnEl.onclick = () => {
-        googleNoteEl.hidden = false;
-        googleNoteEl.style.color = "#fca5a5";
-        googleNoteEl.textContent =
-          "尚未設定 Google OAuth Client ID（GOOGLE_CLIENT_ID），請先於伺服器環境變數設定後即可使用 Gmail 登入。";
-      };
-    }
 
     const onSubmit = async (e) => {
       e.preventDefault();
