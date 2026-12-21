@@ -532,6 +532,7 @@ html, body {
   flex-direction: column;
   gap: 12px;
 }
+.modal[hidden] { display: none; }
 .modal h2 { margin: 0; font-size: 18px; }
 .auth-tabs {
   display: grid;

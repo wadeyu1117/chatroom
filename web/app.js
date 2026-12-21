@@ -12,10 +12,6 @@ const tabLoginEl = document.getElementById("tabLogin");
 const googleSignInWrapEl = document.getElementById("googleSignInWrap");
 const googleFallbackBtnEl = document.getElementById("googleFallbackBtn");
 const googleNoteEl = document.getElementById("googleNote");
-const googleNameFormEl = document.getElementById("googleNameForm");
-const googleNameHintEl = document.getElementById("googleNameHint");
-const googleNameInputEl = document.getElementById("googleNameInput");
-const googleNameCancelBtnEl = document.getElementById("googleNameCancelBtn");
 const roomListEl = document.getElementById("roomList");
 const invitesBoxEl = document.getElementById("invitesBox");
 const invitesListEl = document.getElementById("invitesList");
@@ -159,65 +155,33 @@ async function ensureAuthenticated() {
 
   setAuthMode("register");
   authFormEl.hidden = false;
-  googleNameFormEl.hidden = true;
   authModalEl.hidden = false;
   authNameInputEl.focus();
 
   return new Promise((resolve) => {
-    let pendingGoogleCredential = "";
-
     const finishAuth = (name) => {
       myNick = name;
       nickDisplayEl.textContent = myNick;
       logoutBtnEl.hidden = false;
       authModalEl.hidden = true;
       authFormEl.removeEventListener("submit", onSubmit);
-      googleNameFormEl.removeEventListener("submit", onGoogleNameSubmit);
       resolve(myNick);
     };
 
-    const submitGoogleAuth = async (credential, preferredName = "") => {
+    const submitGoogleAuth = async (credential) => {
       const res = await fetch("/api/auth/google", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credential, name: preferredName }),
+        body: JSON.stringify({ credential }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         finishAuth(data.name);
         return;
       }
-      if (data.needs_name) {
-        pendingGoogleCredential = credential;
-        authFormEl.hidden = true;
-        googleNameFormEl.hidden = false;
-        if (data.suggested_name && !googleNameInputEl.value) {
-          googleNameInputEl.value = data.suggested_name;
-        }
-        googleNameHintEl.style.color = data.error ? "#fca5a5" : "";
-        googleNameHintEl.textContent =
-          data.error ||
-          `已驗證 Gmail（${data.email || ""}），請確認或修改你在聊天室中顯示的名稱：`;
-        googleNameInputEl.focus();
-        return;
-      }
       googleNoteEl.hidden = false;
       googleNoteEl.style.color = "#fca5a5";
       googleNoteEl.textContent = data.error || "Gmail 登入失敗，請再試一次";
-    };
-
-    const onGoogleNameSubmit = async (e) => {
-      e.preventDefault();
-      const name = googleNameInputEl.value.trim();
-      if (!name || !pendingGoogleCredential) return;
-      await submitGoogleAuth(pendingGoogleCredential, name);
-    };
-    googleNameFormEl.addEventListener("submit", onGoogleNameSubmit);
-    googleNameCancelBtnEl.onclick = () => {
-      pendingGoogleCredential = "";
-      googleNameInputEl.value = "";
-      googleNameFormEl.hidden = true;
-      authFormEl.hidden = false;
     };
 
     if (me.google_enabled && me.google_client_id) {

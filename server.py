@@ -274,23 +274,15 @@ class ChatHub:
                 token = self._issue_session(name)
                 return {"ok": True, "name": name, "email": email, "token": token}
 
-            clean = preferred_name.strip()[:24]
-            if not clean:
-                suggested = (info.get("name") or email.split("@")[0]).strip()[:24]
-                return {
-                    "ok": False,
-                    "status": HTTPStatus.OK,
-                    "needs_name": True,
-                    "suggested_name": suggested,
-                    "email": email,
-                }
-            if clean in self._users:
-                return {
-                    "ok": False,
-                    "status": HTTPStatus.CONFLICT,
-                    "needs_name": True,
-                    "error": f"「{clean}」已經有人使用了，請換一個其他名稱",
-                }
+            base_name = (preferred_name or info.get("name") or email.split("@")[0]).strip()[:24]
+            if not base_name:
+                base_name = "GmailUser"
+            clean = base_name
+            suffix = 2
+            while clean in self._users:
+                tag = f"_{suffix}"
+                clean = f"{base_name[:24 - len(tag)]}{tag}"
+                suffix += 1
             self._users[clean] = {"auth_type": "google", "google_sub": sub, "email": email}
             self._google_users[sub] = {"name": clean, "email": email}
             token = self._issue_session(clean)

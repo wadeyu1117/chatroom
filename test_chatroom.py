@@ -113,27 +113,26 @@ class ChatroomSecurityTests(unittest.TestCase):
             self.assertTrue(me["google_enabled"])
             self.assertEqual(me["google_client_id"], "test-client-id")
 
-            # First login asks for unique display name
+            # First login automatically assigns unique display name and logs in
             step1 = g_client("POST", "/api/auth/google", {"credential": "tok"})
-            self.assertFalse(step1["ok"])
-            self.assertTrue(step1["needs_name"])
-            self.assertEqual(step1["suggested_name"], "Wade")
-
-            # Duplicate name ("Alice" already exists) rejected with 409
-            with self.assertRaises(urllib.error.HTTPError) as dup:
-                g_client("POST", "/api/auth/google", {"credential": "tok", "name": "Alice"})
-            self.assertEqual(dup.exception.code, 409)
-
-            # Unique name succeeds and sets session cookie
-            step2 = g_client("POST", "/api/auth/google", {"credential": "tok", "name": "WadeGmail"})
-            self.assertTrue(step2["ok"])
-            self.assertEqual(step2["name"], "WadeGmail")
-            self.assertEqual(g_client("GET", "/api/auth/me")["name"], "WadeGmail")
+            self.assertTrue(step1["ok"])
+            self.assertEqual(step1["name"], "Wade")
+            self.assertEqual(g_client("GET", "/api/auth/me")["name"], "Wade")
 
             # Password login on Google-linked account must be rejected (401)
             with self.assertRaises(urllib.error.HTTPError) as bad_pw:
-                g_client("POST", "/api/auth/login", {"name": "WadeGmail", "password": "password123"})
+                g_client("POST", "/api/auth/login", {"name": "Wade", "password": "password123"})
             self.assertEqual(bad_pw.exception.code, 401)
+
+        # 3. Duplicate Google display name collides with existing "Alice" -> auto-dedupes to "Alice_2"
+        g_alice = make_client(self.port)
+        dup_info = {"sub": "sub-99999", "email": "alice2@gmail.com", "name": "Alice"}
+        with patch.object(server, "GOOGLE_CLIENT_ID", "test-client-id"), patch.object(
+            server, "verify_google_id_token", return_value=dup_info
+        ):
+            res_dup = g_alice("POST", "/api/auth/google", {"credential": "tok2"})
+            self.assertTrue(res_dup["ok"])
+            self.assertEqual(res_dup["name"], "Alice_2")
 
 
 if __name__ == "__main__":
